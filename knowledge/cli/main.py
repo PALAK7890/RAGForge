@@ -80,121 +80,28 @@ top_k: 5
 
 @app.command("add")
 def add(path: str) -> None:
-    """Load, chunk and index documents."""
+    """Incrementally index documents using the shared service."""
+    from knowledge.api.service import RAGService
 
-    source = Path(path)
-    registry = DocumentRegistry()
+    service = RAGService()
+    service._embedder = embedder
+    try:
+        result = service.index_documents(path)
+    except (FileNotFoundError, OSError, ValueError) as exc:
+        console.print(f"[red]Indexing failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
 
-
-
-    if not source.exists():
-        console.print(f"[red]Path not found:[/red] {path}")
+    for error in result.get("errors", []):
+        console.print(f"[red]Indexing failed:[/red] {error['file']} - {error['error']}")
+    if result.get("indexed_files", 0):
+        console.print("[bold green]Index saved successfully.[/bold green]")
+        console.print(f"Total Chunks     : {result['total_chunks']}")
+        console.print(f"Embedding Size   : {result['embedding_dim']}")
+    else:
+        console.print(result.get("message", "No documents changed."))
+    if result.get("errors"):
         raise typer.Exit(code=1)
 
-    files = [source] if source.is_file() else [
-        f for f in source.rglob("*") if f.is_file()
-    ]
-
-    if not files:
-        console.print("[yellow]No documents found.[/yellow]")
-        return
-
-    vector_store = FAISSStore()
-
-    all_chunks = []
-    all_embeddings = []
-
-    console.print(f"[bold green]Found {len(files)} document(s)[/bold green]\n")
-
-    for file in files:
-        status = registry.get_status(file)
-        if status == "UNCHANGED":
-                console.print(f"[green]✓[/green] {file.name} (unchanged)")
-                continue
-        
-        console.print(f"[cyan]{status}[/cyan] {file.name}")
-
-        try:
-
-            loader = router.get_loader(file)
-
-            loaded_docs = loader.load(file)
-
-            chunks = chunker.chunk(
-                loaded_docs,
-                chunk_size=500,
-                chunk_overlap=100,
-            )
-
-            texts = [chunk.text for chunk in chunks]
-            
-            bm25.build(texts)
-
-            embeddings = embedder.embed_documents(texts)
-
-            all_chunks.extend(chunks)
-            all_embeddings.extend(embeddings)
-            registry.add_document(file,len(chunks),)
-
-            total_chars = sum(len(doc.text) for doc in loaded_docs)
-
-            console.print(f"[green]✓[/green] {file.name}")
-            console.print(f"   Characters : {total_chars:,}")
-            console.print(f"   Pages      : {len(loaded_docs)}")
-            console.print(f"   Chunks     : {len(chunks)}")
-            console.print(f"   Embeddings : {len(embeddings)}")
-            console.print()
-
-        except Exception as e:
-            console.print(f"[red]✗ {file.name}[/red] - {e}")
-
-    if not all_embeddings:
-        console.print(
-        "[green]All documents are already indexed. No changes detected.[/green]"
-    )
-        return
-
-    vector_store.add(all_embeddings)
-    vector_store.save(".knowledge/index/faiss.index")
-
-    document_records = []
-
-    for file in files:
-        document_records.append(
-            {
-                "name": file.name,
-                "path": str(file.resolve()),
-            }
-    )
-
-    chunk_records = []
-
-    for chunk in all_chunks:
-        chunk_records.append(
-            {
-                "chunk_id": chunk.chunk_id,
-                "text": chunk.text,
-                "document_id": chunk.document_id,
-                "source_path": chunk.source_path,
-                "page_number": chunk.page_number,
-                "chunk_index": chunk.chunk_index,
-                "metadata": chunk.metadata,
-            }
-        )
-
-
-    index_data = {
-        "documents": document_records,
-        "chunks": chunk_records,
-    }
-
-    with open(".knowledge/index/chunks.json", "w", encoding="utf-8") as f:
-        json.dump(index_data, f, indent=2, ensure_ascii=False)
-
-    console.print("[bold green]Index saved successfully.[/bold green]")
-    console.print(f"Total Chunks     : {len(all_chunks)}")
-    console.print(f"Embedding Size   : {len(all_embeddings[0])}")
-    registry.save()
 
 @app.command("search")
 def search(query: str) -> None:

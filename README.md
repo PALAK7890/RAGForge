@@ -96,9 +96,9 @@ The service stores its index under `.knowledge/` and preserves other indexed
 documents when adding or updating sources. Keep the server and CLI in the same
 working directory to use the same default index.
 
-The legacy CLI `add` command remains available, but adding new or changed files
-can replace the index with only those files. Use `POST /documents` for incremental
-indexing. For evaluation, use the dedicated runners below; they isolate each corpus
+The CLI `knowledge add PATH` and `POST /documents` use the same incremental
+indexing service, preserving unrelated documents and replacing successfully updated
+sources. For evaluation, use the dedicated runners below; they isolate each corpus
 and avoid indexing reference answers.
 
 ### Generate answers locally
@@ -314,8 +314,8 @@ Current implementation limits:
   own quality evaluation. Citation correction is bounded and can still leave answers uncited.
 - False refusals, incomplete attribution, and incorrect reasoning remain in saved
   outputs even when the required evidence was retrieved.
-- The legacy CLI indexing path differs from the service path. Service updates
-  re-embed retained chunks and are not transactional under concurrent indexing.
+- CLI and API indexing share the service path. Updates re-embed retained chunks
+  and are not transactional under concurrent indexing.
 - Configuration is not uniformly applied across entry points. Editing
   `.knowledge/config.yaml` does not control every runtime component.
 - Evaluation corpora and labels are authored fixtures. Public split labels and

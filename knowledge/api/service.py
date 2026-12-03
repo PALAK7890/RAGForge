@@ -186,7 +186,7 @@ class RAGService:
         doc_list = []
         for doc in documents:
             chunk_count = sum(
-                1 for c in chunks if Path(c.get("source_path", "")).name == doc["name"]
+                1 for c in chunks if Path(c["source_path"]).resolve() == Path(doc["path"]).resolve()
             )
             doc_list.append({"name": doc["name"], "path": doc["path"], "chunks": chunk_count})
 
