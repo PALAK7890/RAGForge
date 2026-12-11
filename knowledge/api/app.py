@@ -407,7 +407,10 @@ async def agentic_stream_v2(
         async def execute():
             try:
                 result = await asyncio.to_thread(controller.run, query, max_steps=max_steps)
-                await events.put(
+                # A fast worker can finish before its queued tool callbacks run.
+                # Schedule terminal events behind those callbacks in FIFO order.
+                loop.call_soon(
+                    events.put_nowait,
                     {
                         "event": "complete",
                         "sufficiency": result.get("sufficiency"),
@@ -424,9 +427,9 @@ async def agentic_stream_v2(
                     }
                 )
             except Exception as exc:
-                await events.put({"event": "error", "message": str(exc)})
+                loop.call_soon(events.put_nowait, {"event": "error", "message": str(exc)})
             finally:
-                await events.put(None)
+                loop.call_soon(events.put_nowait, None)
 
         yield (
             "data: "
