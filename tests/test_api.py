@@ -241,6 +241,34 @@ def test_agentic_stream_v2_endpoint(monkeypatch, planner) -> None:
     assert next(e for e in events if e["event"] == "complete")["planner_mode"] == (planner or "heuristic")
 
 
+def test_stream_preserves_tool_events_when_worker_finishes_immediately(monkeypatch):
+    import asyncio
+    import json
+    from concurrent.futures import ThreadPoolExecutor
+
+    from knowledge.agentic.controller import AgenticController
+
+    def run(self, question, max_steps):
+        self.on_tool_event({"step": 1, "tool": "SEARCH"})
+        self.on_tool_event({"step": 2, "tool": "READ"})
+        return {}
+
+    async def fast_worker(fn, *args, **kwargs):
+        # Force the worker to finish before the loop processes its callbacks.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(fn, *args, **kwargs).result(timeout=5)
+
+    monkeypatch.setattr(AgenticController, "run", run)
+    monkeypatch.setattr(asyncio, "to_thread", fast_worker)
+    response = client.get("/v2/agentic-stream/test")
+    assert response.status_code == 200
+    events = [json.loads(line[6:]) for line in response.iter_lines() if line.startswith("data: ")]
+    assert [event["event"] for event in events] == [
+        "start", "tool_executed", "tool_executed", "complete"
+    ]
+    assert [event["step"] for event in events[1:3]] == [1, 2]
+
+
 def test_agentic_endpoints_reject_unknown_planner():
     response = client.post(
         "/v2/agentic-ask", json={"question": "test", "planner": "unknown"}
